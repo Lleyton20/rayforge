@@ -2,6 +2,7 @@
 #include <memory>
 #include <vector>
 
+#include "rayforge/bvh.hpp"
 #include "rayforge/geometry.hpp"
 #include "rayforge/material.hpp"
 
@@ -35,9 +36,9 @@ inline std::shared_ptr<Hittable> ground_plane() {
 // Hero scene: one sphere of each material family up front, smaller accent
 // spheres in front, a row behind for reflections to play with.
 inline Scene make_showcase_scene() {
-  auto spheres = std::make_shared<HittableList>();
+  std::vector<std::shared_ptr<Hittable>> spheres;
   auto add = [&](Point3 c, double r, std::shared_ptr<Material> m) {
-    spheres->add(std::make_shared<Sphere>(c, r, m));
+    spheres.push_back(std::make_shared<Sphere>(c, r, m));
   };
 
   add(Point3(0.0, 1.0, 0.0), 1.0, glass(1.5));                 // center glass
@@ -54,7 +55,7 @@ inline Scene make_showcase_scene() {
 
   auto world = std::make_shared<HittableList>();
   world->add(ground_plane());
-  world->add(spheres);
+  world->add(std::make_shared<BVHNode>(spheres));
 
   Scene scene;
   scene.world = world;
@@ -71,9 +72,9 @@ inline Scene make_showcase_scene() {
 // scene that makes the BVH earn its keep.
 inline Scene make_field_scene(uint64_t seed = 42) {
   Rng rng(seed);
-  auto spheres = std::make_shared<HittableList>();
+  std::vector<std::shared_ptr<Hittable>> spheres;
   auto add = [&](Point3 c, double r, std::shared_ptr<Material> m) {
-    spheres->add(std::make_shared<Sphere>(c, r, m));
+    spheres.push_back(std::make_shared<Sphere>(c, r, m));
   };
 
   for (int a = -11; a < 11; ++a) {
@@ -99,7 +100,7 @@ inline Scene make_field_scene(uint64_t seed = 42) {
 
   auto world = std::make_shared<HittableList>();
   world->add(ground_plane());
-  world->add(spheres);
+  world->add(std::make_shared<BVHNode>(spheres));
 
   Scene scene;
   scene.world = world;
