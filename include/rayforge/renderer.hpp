@@ -1,5 +1,7 @@
 #pragma once
 #include <algorithm>
+#include <atomic>
+#include <thread>
 #include <chrono>
 #include <cmath>
 #include <cstdint>
@@ -73,35 +75,82 @@ inline RenderResult render(const Scene& scene, const RenderConfig& config) {
   result.width = config.width;
   result.height = config.height;
   result.rgb.assign(static_cast<size_t>(config.width) * config.height * 3, 0);
-  result.threads_used = 1;
 
-  uint64_t ray_counter = 0;
-  for (int row = 0; row < config.height; ++row) {
-    int y = config.height - 1 - row;  // image rows are top-first
-    for (int x = 0; x < config.width; ++x) {
-      Color pixel(0, 0, 0);
-      for (int s = 0; s < config.samples_per_pixel; ++s) {
-        // Per-sample seeded RNG: jittered position inside the pixel is
-        // the antialiasing; the seed makes it reproducible.
-        Rng rng(hash_seed(config.seed, static_cast<uint64_t>(x),
-                          static_cast<uint64_t>(y),
-                          static_cast<uint64_t>(s)));
-        double u = (x + rng.uniform()) / std::max(1, config.width - 1);
-        double v = (y + rng.uniform()) / std::max(1, config.height - 1);
-        pixel += ray_color(camera.get_ray(u, v, rng), *scene.world,
-                           config.max_depth, rng, ray_counter);
+  // Work is handed out in 32x32 tiles through an atomic counter. Tiles
+  // keep each thread writing to its own patch of the image (no locks, no
+  // false sharing worth worrying about), and the atomic queue balances
+  // load automatically: sky tiles finish fast, glass tiles take longer,
+  // and no thread sits idle while another grinds.
+  const int tile = 32;
+  const int tiles_x = (config.width + tile - 1) / tile;
+  const int tiles_y = (config.height + tile - 1) / tile;
+  const size_t tile_count = static_cast<size_t>(tiles_x) * tiles_y;
+
+  int thread_count = config.threads;
+  if (thread_count <= 0) {
+    unsigned hw = std::thread::hardware_concurrency();
+    thread_count = hw == 0 ? 1 : static_cast<int>(hw);
+  }
+  thread_count = std::max(1, std::min(thread_count,
+                                      static_cast<int>(tile_count)));
+  result.threads_used = thread_count;
+
+  std::atomic<size_t> next_tile{0};
+  std::vector<uint64_t> rays_per_thread(static_cast<size_t>(thread_count), 0);
+
+  auto worker = [&](int thread_index) {
+    uint64_t ray_counter = 0;
+    while (true) {
+      size_t tile_index = next_tile.fetch_add(1);
+      if (tile_index >= tile_count) break;
+      int tile_x = static_cast<int>(tile_index % tiles_x);
+      int tile_y = static_cast<int>(tile_index / tiles_x);
+      int x_begin = tile_x * tile;
+      int y_begin = tile_y * tile;
+      int x_end = std::min(x_begin + tile, config.width);
+      int y_end = std::min(y_begin + tile, config.height);
+
+      for (int row = y_begin; row < y_end; ++row) {
+        int y = config.height - 1 - row;  // image rows are top-first
+        for (int x = x_begin; x < x_end; ++x) {
+          Color pixel(0, 0, 0);
+          for (int s = 0; s < config.samples_per_pixel; ++s) {
+            // Per-sample seeded RNG: the jittered position inside the
+            // pixel is the antialiasing, and because the seed depends
+            // only on (x, y, sample), the image is bit-identical for
+            // any thread count.
+            Rng rng(hash_seed(config.seed, static_cast<uint64_t>(x),
+                              static_cast<uint64_t>(y),
+                              static_cast<uint64_t>(s)));
+            double u = (x + rng.uniform()) / std::max(1, config.width - 1);
+            double v = (y + rng.uniform()) / std::max(1, config.height - 1);
+            pixel += ray_color(camera.get_ray(u, v, rng), *scene.world,
+                               config.max_depth, rng, ray_counter);
+          }
+          pixel /= static_cast<double>(config.samples_per_pixel);
+          size_t idx = (static_cast<size_t>(row) * config.width + x) * 3;
+          result.rgb[idx] = to_byte(pixel.x());
+          result.rgb[idx + 1] = to_byte(pixel.y());
+          result.rgb[idx + 2] = to_byte(pixel.z());
+        }
       }
-      pixel /= static_cast<double>(config.samples_per_pixel);
-      size_t idx = (static_cast<size_t>(row) * config.width + x) * 3;
-      result.rgb[idx] = to_byte(pixel.x());
-      result.rgb[idx + 1] = to_byte(pixel.y());
-      result.rgb[idx + 2] = to_byte(pixel.z());
     }
+    rays_per_thread[static_cast<size_t>(thread_index)] = ray_counter;
+  };
+
+  if (thread_count == 1) {
+    worker(0);
+  } else {
+    std::vector<std::thread> pool;
+    pool.reserve(static_cast<size_t>(thread_count));
+    for (int i = 0; i < thread_count; ++i) pool.emplace_back(worker, i);
+    for (auto& t : pool) t.join();
   }
 
   auto end = std::chrono::steady_clock::now();
   result.seconds = std::chrono::duration<double>(end - start).count();
-  result.rays_traced = ray_counter;
+  result.rays_traced = 0;
+  for (uint64_t n : rays_per_thread) result.rays_traced += n;
   return result;
 }
 
