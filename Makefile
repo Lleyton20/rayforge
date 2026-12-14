@@ -19,7 +19,7 @@ asan:
 	/tmp/rayforge_test_asan
 
 demo: rayforge
-	./rayforge --scene showcase --width 960 --samples 96 --depth 16 --out docs/showcase.png
+	./rayforge --scene showcase --width 960 --samples 128 --depth 16 --out docs/showcase.png
 	./rayforge --scene field --width 960 --samples 64 --depth 12 --out docs/field.png
 
 clean:
