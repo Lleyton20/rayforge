@@ -53,7 +53,7 @@ inline Color ray_color(const Ray& ray, const Hittable& world, int depth,
 
   Vec3 unit_direction = unit_vector(ray.direction());
   double t = 0.5 * (unit_direction.y() + 1.0);
-  return (1.0 - t) * Color(1.0, 1.0, 1.0) + t * Color(0.45, 0.65, 1.0);
+  return (1.0 - t) * Color(1.0, 1.0, 1.0) + t * Color(0.25, 0.50, 0.95);
 }
 
 inline unsigned char to_byte(double linear) {
