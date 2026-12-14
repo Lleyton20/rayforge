@@ -66,9 +66,9 @@ int main(int argc, char** argv) {
 
   bool is_ppm = out_path.size() >= 4 &&
                 out_path.compare(out_path.size() - 4, 4, ".ppm") == 0;
-  (void)is_ppm;  // PNG encoder lands in a later commit; PPM for now
   std::vector<unsigned char> bytes =
-      encode_ppm(result.width, result.height, result.rgb);
+      is_ppm ? encode_ppm(result.width, result.height, result.rgb)
+             : encode_png(result.width, result.height, result.rgb);
   if (!write_file(out_path, bytes)) {
     std::cerr << "could not write " << out_path << "\n";
     return 1;
