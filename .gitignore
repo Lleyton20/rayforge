@@ -1,6 +1,6 @@
 build/
-rayforge
-test_rayforge
+/rayforge
+/test_rayforge
 *.o
 *.ppm
 !docs/*.png
