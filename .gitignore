@@ -1,0 +1,7 @@
+build/
+rayforge
+test_rayforge
+*.o
+*.ppm
+!docs/*.png
+.DS_Store
